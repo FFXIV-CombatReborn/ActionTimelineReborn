@@ -12,8 +12,13 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	</PropertyGroup>
 	<ItemGroup>
-	  <PackageReference Include="ECommons" Version="3.2.1.26" />
-	  <PackageReference Include="RebornMaterial" Version="7.5.8.4" />
+	  <PackageReference Include="ECommons" Version="3.2.1.28" />
+	  <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
+	    <PrivateAssets>all</PrivateAssets>
+	    <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+	  </PackageReference>
+	  <PackageReference Include="RebornMaterial" Version="7.5.8.15" />
+	  <AdditionalFiles Include="..\BannedSymbols.txt" />
 	</ItemGroup>
 
 	<ItemGroup>

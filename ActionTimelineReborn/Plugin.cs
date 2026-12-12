@@ -1,6 +1,7 @@
 using ActionTimelineReborn.Configurations;
 using ActionTimelineReborn.Timeline;
 using ActionTimelineReborn.Windows;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
@@ -25,6 +26,8 @@ public class Plugin : IDalamudPlugin
 
     private static WindowSystem _windowSystem = null!;
     private static SettingsWindow _settingsWindow = null!;
+    private readonly WindowAppearanceStore _windowAppearance = new();
+    private bool _windowAppearancePending;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
@@ -45,8 +48,10 @@ public class Plugin : IDalamudPlugin
         }
 
         Settings.Migrate();
+        Settings.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Settings.WindowOpacities);
+        Settings.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Settings.WindowBlurs);
 
-        M3.ElementBaseline = 0.75f;
+        M3.ElementBaseline = M3Appearance.StandardElementBaseline;
         M3.Initialize(pluginInterface, Settings);
 
         M3Brand.Name = "Action Timeline Reborn";
@@ -62,32 +67,6 @@ public class Plugin : IDalamudPlugin
     {
         Dispose(true);
         GC.SuppressFinalize(this);
-    }
-
-    [Cmd("/atl", "Opens the ActionTimelineReborn configuration window.")]
-    [SubCmd("lock", "Lock all windows")]
-    [SubCmd("unlock", "Unlock all windows")]
-    private static void PluginCommand(string command, string arguments)
-    {
-        string? sub = arguments.Split(' ').FirstOrDefault();
-        if (string.Equals("unlock", sub, StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (DrawingSettings setting in Settings.TimelineSettings)
-            {
-                setting.Locked = false;
-            }
-        }
-        else if (string.Equals("lock", sub, StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (DrawingSettings setting in Settings.TimelineSettings)
-            {
-                setting.Locked = true;
-            }
-        }
-        else
-        {
-            _settingsWindow.IsOpen = !_settingsWindow.IsOpen;
-        }
     }
 
     private static void CreateWindows()
@@ -110,9 +89,22 @@ public class Plugin : IDalamudPlugin
             return;
         }
 
-        M3Window.DefaultDensity = Settings.UiCompactLayout ? M3Density.Tight : M3Density.Compact;
+        M3Appearance.ApplyDensity();
         M3.BeginFrame();
-        _windowSystem?.Draw();
+        if (_windowSystem != null)
+        {
+            if (_windowAppearance.Sync(_windowSystem, Settings.WindowOpacities, Settings.WindowBlurs))
+            {
+                _windowAppearancePending = true;
+            }
+
+            _windowSystem.Draw();
+            if (_windowAppearancePending && !ImGui.IsAnyItemActive())
+            {
+                _windowAppearancePending = false;
+                Settings.Save();
+            }
+        }
 
         if (!ShowTimeline())
         {
@@ -172,11 +164,16 @@ public class Plugin : IDalamudPlugin
             return;
         }
 
+        if (_windowSystem != null)
+        {
+            _windowAppearance.Sync(_windowSystem, Settings.WindowOpacities, Settings.WindowBlurs);
+        }
+
         Settings.Save();
 
         TimelineManager.Instance?.Dispose();
 
-        _windowSystem.RemoveAllWindows();
+        _windowSystem?.RemoveAllWindows();
 
         M3.Dispose();
 

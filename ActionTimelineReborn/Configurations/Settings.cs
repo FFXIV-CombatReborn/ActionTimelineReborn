@@ -33,6 +33,8 @@ public class Settings : IPluginConfiguration, IM3Settings
     public bool UiCompactLayout { get; set; } = false;
     public bool UiInlineDescriptions { get; set; } = true;
     public bool UiIconSidebar { get; set; } = false;
+    public Dictionary<string, float> WindowOpacities { get; set; } = [];
+    public Dictionary<string, float> WindowBlurs { get; set; } = [];
 
     bool IM3Settings.UiDescriptionTooltips => !UiInlineDescriptions;
 
