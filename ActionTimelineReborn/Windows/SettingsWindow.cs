@@ -15,13 +15,8 @@ using System.Numerics;
 
 namespace ActionTimelineReborn.Windows
 {
-    public class SettingsWindow : Window
+    public class SettingsWindow : M3FoldWindow
     {
-        private const ImGuiWindowFlags BaseFlags = ImGuiWindowFlags.NoTitleBar
-            | ImGuiWindowFlags.NoCollapse
-            | ImGuiWindowFlags.NoScrollbar
-            | ImGuiWindowFlags.NoScrollWithMouse;
-
         private static readonly Vector2 DefaultSize = new(720f, 560f);
 
         private static readonly WindowSizeConstraints DefaultSizeConstraints = new()
@@ -30,7 +25,6 @@ namespace ActionTimelineReborn.Windows
             MaximumSize = new Vector2(5000f, 5000f),
         };
 
-        private const string BrandName = "Action Timeline";
         private const float BrandLogoSize = 40f;
         private const float DrawerLayoutWidth = 600f;
         private const float DrawerMinWidth = 190f;
@@ -38,13 +32,11 @@ namespace ActionTimelineReborn.Windows
         private const float ScaleStep = 0.05f;
         private const float MotionStepPercent = 5f;
 
-        private const string DiscordUrl = "https://discord.gg/p54TZMPnC9";
-        private const string KofiUrl = "https://ko-fi.com/ltscombatreborn";
 
         private static readonly M3WindowAction[] _windowActions =
         [
-            new("##window_discord", FontAwesomeIcon.Comments, "Join the Discord"),
-            new("##window_kofi", FontAwesomeIcon.MugHot, "Support the developer on Ko-fi"),
+            M3Support.DiscordAction,
+            M3Support.KofiAction,
         ];
 
         private const string GeneralPage = "general";
@@ -54,7 +46,6 @@ namespace ActionTimelineReborn.Windows
         private const string AddTimelineItem = "add_timeline";
         private const string TimelinePagePrefix = "timeline_";
 
-        private static readonly string VersionLabel = $"v{typeof(SettingsWindow).Assembly.GetName().Version}";
         private static readonly M3Segment[] _views =
         [
             new("Live", Tooltip: "Scrolls in real time."),
@@ -62,43 +53,26 @@ namespace ActionTimelineReborn.Windows
             new("History", Tooltip: "Shows your last actions side by side, leaving out the time between them."),
         ];
 
-        private static readonly M3ColorChoice[] _accentPresets =
-        [
-            new("Purple (default)", Settings.DefaultAccentColor),
-            new("Ocean", M3ColorMath.FromRgb(0x2F6DB5)),
-            new("Teal", M3ColorMath.FromRgb(0x00897B)),
-            new("Forest", M3ColorMath.FromRgb(0x3E8E41)),
-            new("Amber", M3ColorMath.FromRgb(0xC98A00)),
-            new("Violet", M3ColorMath.FromRgb(0x7E57C2)),
-            new("Crimson", M3.DefaultSeed),
-        ];
+        private static readonly M3ColorChoice[] _accentPresets = M3Appearance.AccentPresets("Purple", Settings.DefaultAccentColor);
 
         private static readonly DrawingSettings _defaults = new();
-        private static readonly Vector4 _koFiColor = new(1f, 0.357f, 0.369f, 1f);
 
         private static Settings Settings => Plugin.Settings;
 
-        private readonly M3WindowFold _fold = new();
-        private int _shownActions = _windowActions.Length;
-
-        private M3Style.Scope _theme;
         private string _page = GeneralPage;
         private int _newStatusId;
         private bool _colorsExpanded;
 
-        private static M3WindowBrand Brand => M3Brand.For("ATR");
+        protected override M3WindowAction[] WindowActions => _windowActions;
 
         private static float IconStripWidth => MathF.Max(44f * M3.Scale, (UiBuilder.IconFont.FontSize * 1.25f) + (8f * M3.Scale));
 
-        public SettingsWindow() : base("ActionTimelineReborn###atr_settings", BaseFlags)
+        public SettingsWindow() : base("ActionTimelineReborn###atr_settings", "ATR - Settings", DefaultSize, DefaultSizeConstraints)
         {
-            SizeCondition = ImGuiCond.FirstUseEver;
-            Size = DefaultSize;
-            SizeConstraints = DefaultSizeConstraints;
             RespectCloseHotkey = true;
 
-            AllowPinning = false;
-            AllowClickthrough = false;
+            AllowPinning = true;
+            AllowClickthrough = true;
         }
 
         internal void Open(int? timeline = null)
@@ -108,83 +82,42 @@ namespace ActionTimelineReborn.Windows
                 _page = TimelinePagePrefix + index;
             }
 
-            IsOpen = true;
-            _fold.Restore();
-        }
-
-        public override void OnOpen()
-        {
-            IsPinned = false;
-            IsClickthrough = false;
-            base.OnOpen();
+            OpenAndRestore();
         }
 
         public override void OnClose()
         {
             Settings.Save();
-
-            _fold.Reset();
             base.OnClose();
         }
 
-        public override void PreDraw()
+        protected override void OnWindowAction(int index)
         {
-            _theme = M3Style.Push(M3Window.DefaultDensity);
-
-            Flags = BaseFlags;
-            if (_fold.Prepare(this, _shownActions, Brand))
+            // Indices follow _windowActions.
+            switch (index)
             {
-                Position = null;
-                Size = DefaultSize;
-                SizeCondition = ImGuiCond.FirstUseEver;
-                SizeConstraints = DefaultSizeConstraints;
+                case 0:
+                    M3Support.OpenDiscord();
+                    break;
+
+                case 1:
+                    M3Support.OpenKofi();
+                    break;
             }
         }
 
-        public override void PostDraw()
+        protected override void DrawOpen()
         {
-            _fold.PopStyle();
-            _theme.Dispose();
-            _theme = default;
-        }
-
-        public override void Draw()
-        {
-            _fold.BeginDraw();
-
             if (Settings.TimelineSettings.Count == 0)
             {
                 Settings.TimelineSettings.Add(new DrawingSettings());
             }
 
-            float folded = _fold.Amount;
-            if (folded < 1f)
-            {
-                using ImRaii.StyleDisposable alpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * (1f - MathF.Min(1f, folded * 1.4f)));
-                DrawBackdrop(_fold.Rounding);
-
-                (Vector2 openPos, Vector2 openSize) = _fold.OpenRect();
-                DrawContent(openPos, openSize);
-            }
-
-            DrawWindowBar();
-        }
-
-        #region Window
-        private void DrawContent(Vector2 openPos, Vector2 openSize)
-        {
-            Vector2 padding = _fold.OpenPadding;
-            ImGui.SetCursorScreenPos(openPos + padding);
-            using ImRaii.ChildDisposable content = ImRaii.Child("##atr_window_content", Vector2.Max(Vector2.One, openSize - (padding * 2f)), false,
-                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
-            if (!content)
-            {
-                return;
-            }
-
             float scale = M3.Scale;
             Vector2 available = ImGui.GetContentRegionAvail();
-            float spacing = ImGui.GetStyle().ItemSpacing.X;
+            float leftGap = M3Style.Spacing(8f, 6f);
+            float rightGap = M3Style.Spacing(16f, 12f);
+            float spacing = leftGap + rightGap;
             List<M3NavItem> items = BuildNavigationItems();
             bool iconsOnly = Settings.UiIconSidebar;
             bool expanded = !iconsOnly && available.X >= DrawerLayoutWidth * scale;
@@ -193,7 +126,7 @@ namespace ActionTimelineReborn.Windows
                 : MathF.Min(RailWidth * scale, available.X * 0.3f);
 
             Vector2 origin = ImGui.GetCursorScreenPos();
-            float dividerX = origin.X + navWidth + (spacing * 0.5f);
+            float dividerX = origin.X + navWidth + leftGap;
             ImGui.GetWindowDrawList().AddLine(
                 new Vector2(dividerX, origin.Y),
                 new Vector2(dividerX, origin.Y + available.Y),
@@ -204,119 +137,8 @@ namespace ActionTimelineReborn.Windows
             DrawBody();
 
             // Last, so it draws on top.
-            M3Snackbar.Draw(new Vector2(origin.X + navWidth + spacing, origin.Y), origin + available);
+            DrawSnackbar(new Vector2(origin.X + navWidth + spacing, origin.Y), origin + available);
         }
-
-        private static void DrawBackdrop(float rounding)
-        {
-            M3Scheme s = M3.Scheme;
-            ImDrawListPtr drawList = ImGui.GetWindowDrawList();
-            Vector2 pos = ImGui.GetWindowPos();
-            Vector2 size = ImGui.GetWindowSize();
-            Vector4 top = M3.Alpha(s.SurfaceContainer, 0.65f);
-
-            Vector2 min = pos;
-            Vector2 max = new(pos.X + size.X, pos.Y + MathF.Min(200f * M3.Scale, size.Y));
-            rounding = MathF.Min(rounding, (max.Y - min.Y) * 0.5f);
-
-            // Multi-color rects can't be rounded, so a solid strip draws the rounded top corners.
-            drawList.PushClipRect(pos, pos + size, false);
-            if (rounding > 0f)
-            {
-                drawList.AddRectFilled(min, new Vector2(max.X, min.Y + rounding), M3.U32(top), rounding, ImDrawFlags.RoundCornersTop);
-            }
-
-            M3Draw.VerticalGradient(drawList, new Vector2(min.X, min.Y + rounding), max, top, M3.Alpha(s.Surface, 0f));
-            drawList.PopClipRect();
-        }
-
-        private void DrawWindowBar()
-        {
-            int first = _windowActions.Length - _shownActions;
-            int pressed = _fold.DrawBar("##atr_window_actions", _windowActions.AsSpan(first), Brand, out bool closed,
-                M3.Scheme.SurfaceContainerHigh);
-
-            // Indices follow _windowActions.
-            switch (pressed < 0 ? -1 : first + pressed)
-            {
-                case 0:
-                    Util.OpenLink(DiscordUrl);
-                    break;
-
-                case 1:
-                    Util.OpenLink(KofiUrl);
-                    break;
-            }
-
-            if (closed)
-            {
-                IsOpen = false;
-            }
-        }
-
-        private void DrawTopAppBar(string title, string subtitle)
-        {
-            M3Scheme s = M3.Scheme;
-            float scale = M3.Scale;
-            float fullWidth = MathF.Max(64f * scale, ImGui.GetContentRegionAvail().X);
-            M3WindowBrand brand = Brand;
-
-            int shown = _windowActions.Length;
-            while (shown > 0 && M3Widgets.WindowActionsSize(shown, brand, 0f).X + (96f * scale) > fullWidth)
-            {
-                shown--;
-            }
-
-            Vector2 barSize = M3Widgets.WindowActionsSize(shown, brand, 0f);
-            float width = MathF.Max(32f * scale, fullWidth - barSize.X - (12f * scale));
-
-            float padTop = 6f * scale;
-            float padBottom = 8f * scale;
-            float lineGap = 2f * scale;
-
-            string clippedTitle;
-            Vector2 titleSize;
-            using (ImRaii.PushFont(M3.HeadlineSmall))
-            {
-                clippedTitle = M3Navigation.Truncate(title, width);
-                titleSize = ImGui.CalcTextSize(clippedTitle);
-            }
-
-            string clippedSubtitle;
-            Vector2 subtitleSize;
-            using (ImRaii.PushFont(M3.LabelSmall))
-            {
-                clippedSubtitle = M3Navigation.Truncate(subtitle, width);
-                subtitleSize = ImGui.CalcTextSize(clippedSubtitle);
-            }
-
-            float contentHeight = titleSize.Y + lineGap + subtitleSize.Y;
-            float height = MathF.Max(52f * scale, padTop + contentHeight + padBottom);
-            ImGui.Dummy(new Vector2(fullWidth, height));
-
-            _shownActions = shown;
-            _fold.BarTop = (height - barSize.Y) * 0.5f;
-
-            Vector2 min = ImGui.GetItemRectMin();
-            Vector2 max = ImGui.GetItemRectMax();
-            ImDrawListPtr drawList = ImGui.GetWindowDrawList();
-            float textTop = min.Y + ((height - contentHeight) * 0.5f);
-
-            using (ImRaii.PushFont(M3.HeadlineSmall))
-            {
-                drawList.AddText(new Vector2(min.X, textTop), M3.U32(s.OnSurface, 0.98f), clippedTitle);
-            }
-
-            using (ImRaii.PushFont(M3.LabelSmall))
-            {
-                drawList.AddText(new Vector2(min.X, textTop + titleSize.Y + lineGap), M3.U32(s.OnSurfaceVariant, 0.88f), clippedSubtitle);
-            }
-
-            ImGui.SetCursorScreenPos(new Vector2(min.X, max.Y));
-            drawList.AddLine(new Vector2(min.X, max.Y), new Vector2(max.X, max.Y), M3.U32(s.OutlineVariant, 0.5f), 1f * scale);
-            ImGui.Dummy(new Vector2(fullWidth, M3.Space1));
-        }
-        #endregion
 
         #region Navigation
         private static float DrawerWidth(List<M3NavItem> items)
@@ -332,7 +154,7 @@ namespace ActionTimelineReborn.Windows
             }
 
             float labelWidth = label + (44f * scale) + M3Style.Spacing(16f, 12f) + M3Style.Spacing(14f, 10f);
-            float brandWidth = MeasureText(M3.TitleMedium, BrandName).X + ((BrandLogoSize + 26f) * scale);
+            float brandWidth = MeasureText(M3.TitleMedium, M3Brand.Name).X + (BrandLogoSize * scale) + (2f * M3.Space2) + M3.Space1;
             return MathF.Max(DrawerMinWidth * scale, MathF.Max(labelWidth, brandWidth));
         }
 
@@ -344,7 +166,7 @@ namespace ActionTimelineReborn.Windows
 
         private void DrawNavigation(List<M3NavItem> items, float width, bool expanded, bool iconsOnly)
         {
-            using ImRaii.ChildDisposable nav = ImRaii.Child("##atr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar);
+            using ImRaii.ChildDisposable nav = ImRaii.Child("##atr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
             if (!nav)
             {
                 return;
@@ -353,19 +175,13 @@ namespace ActionTimelineReborn.Windows
             DrawBrand(expanded);
             ImGui.Dummy(new Vector2(0f, M3.Space1));
 
-            float footer = expanded ? M3Widgets.PillSize(VersionLabel, FontAwesomeIcon.CodeBranch).Y + M3.Space2 : 0f;
-            using (ImRaii.ChildDisposable list = ImRaii.Child("##atr_nav_list", new Vector2(-1f, MathF.Max(1f, ImGui.GetContentRegionAvail().Y - footer)), false,
+            using (ImRaii.ChildDisposable list = ImRaii.Child("##atr_nav_list", new Vector2(-1f, MathF.Max(1f, ImGui.GetContentRegionAvail().Y)), false,
                 iconsOnly ? ImGuiWindowFlags.NoScrollbar : ImGuiWindowFlags.None))
             {
                 if (list)
                 {
                     DrawNavigationItems(items, expanded, iconsOnly);
                 }
-            }
-
-            if (expanded)
-            {
-                DrawVersionFooter();
             }
         }
 
@@ -374,61 +190,64 @@ namespace ActionTimelineReborn.Windows
             M3Scheme s = M3.Scheme;
             float scale = M3.Scale;
             float width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-            float badge = MathF.Min(BrandLogoSize * scale, width);
-            float height = badge + (8f * scale);
-
-            float gap = 1f * scale;
-            string tagline = $"v{Plugin.Version}";
-            float nameHeight = 0f;
-            float textHeight = 0f;
-            if (expanded)
-            {
-                nameHeight = MeasureText(M3.TitleMedium, BrandName).Y;
-                textHeight = nameHeight + gap + MeasureText(M3.LabelSmall, tagline).Y;
-                height = MathF.Max(height, textHeight + (4f * scale));
-            }
+            float size = MathF.Min(BrandLogoSize * scale, width);
+            float height = size + (2f * M3.Space1);
+            Vector2 origin = ImGui.GetCursorScreenPos();
+            Vector2 max = origin + new Vector2(width, height);
 
             bool pressed = ImGui.InvisibleButton("##atr_brand", new Vector2(width, height));
             bool hovered = ImGui.IsItemHovered();
-            Vector2 min = ImGui.GetItemRectMin();
-            Vector2 max = ImGui.GetItemRectMax();
             ImDrawListPtr drawList = ImGui.GetWindowDrawList();
 
             if (hovered)
             {
-                drawList.AddRectFilled(min, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
+                drawList.AddRectFilled(origin, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                M3Tooltip.Show("General");
             }
 
-            float logoX = expanded ? min.X + (8f * scale) : min.X + ((width - badge) * 0.5f);
-            M3Brand.DrawLogo(drawList, new Vector2(logoX, min.Y + ((height - badge) * 0.5f)), badge);
+            M3Draw.FocusRing(origin, max, M3.ShapeMedium);
+
+            Vector2 logoMin = new(expanded ? origin.X + M3.Space2 : origin.X + ((width - size) * 0.5f), origin.Y + M3.Space1);
+            M3Brand.DrawLogo(drawList, logoMin, size);
 
             if (expanded)
             {
-                float textX = logoX + badge + (10f * scale);
-                float textWidth = MathF.Max(16f * scale, max.X - textX - (4f * scale));
-                float textTop = min.Y + ((height - textHeight) * 0.5f);
-                using (ImRaii.PushFont(M3.TitleMedium))
+                float textX = logoMin.X + size + M3.Space2;
+                float textWidth = MathF.Max(1f, max.X - textX - M3.Space1);
+                float lineGap = 2f * scale;
+                ImFontPtr titleFont = M3.TitleMedium;
+
+                float titleSize;
+                float titleHeight;
+                using (ImRaii.PushFont(titleFont))
                 {
-                    drawList.AddText(new Vector2(textX, textTop), M3.U32(s.OnSurface, 0.98f), M3Navigation.Truncate(BrandName, textWidth));
+                    Vector2 measured = ImGui.CalcTextSize(M3Brand.Name);
+                    float fit = measured.X > textWidth ? textWidth / measured.X : 1f;
+                    titleSize = ImGui.GetFontSize() * fit;
+                    titleHeight = measured.Y * fit;
                 }
+
+                string version;
+                float versionHeight;
+                using (ImRaii.PushFont(M3.LabelSmall))
+                {
+                    version = M3Navigation.Truncate($"v{Plugin.Version}", textWidth);
+                    versionHeight = ImGui.CalcTextSize(version).Y;
+                }
+
+                float top = logoMin.Y + ((size - titleHeight - versionHeight - lineGap) * 0.5f);
+                drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.U32(s.OnSurface), M3Brand.Name);
 
                 using (ImRaii.PushFont(M3.LabelSmall))
                 {
-                    drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.Primary), tagline);
+                    drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.U32(s.OnSurfaceVariant, 0.9f), version);
                 }
-            }
-
-            M3Draw.FocusRing(min, max, M3.ShapeMedium);
-
-            if (hovered)
-            {
-                M3Tooltip.Show("Help and links");
             }
 
             if (pressed)
             {
-                _page = HelpPage;
+                _page = GeneralPage;
             }
         }
 
@@ -472,13 +291,6 @@ namespace ActionTimelineReborn.Windows
             }
         }
 
-        private static void DrawVersionFooter()
-        {
-            Vector2 size = M3Widgets.PillSize(VersionLabel, FontAwesomeIcon.CodeBranch);
-            float bottom = ImGui.GetCursorPosY() + ImGui.GetContentRegionAvail().Y - size.Y;
-            ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY() + M3.Space2, bottom));
-            M3Widgets.Pill("##atr_version", VersionLabel, M3.Scheme.OnSurfaceVariant, FontAwesomeIcon.CodeBranch, "Installed version");
-        }
         #endregion
 
         #region Pages
@@ -504,7 +316,10 @@ namespace ActionTimelineReborn.Windows
                 HelpPage => ("Help", "Commands, tips and links"),
                 _ => ("General", "Settings shared by every timeline"),
             };
-            DrawTopAppBar(title, subtitle);
+            using (M3TopAppBar.Scope bar = M3TopAppBar.Begin(title, subtitle, _windowActions.Length, Brand, gap: M3.Space1))
+            {
+                SetActionBar(bar.ShownActions, bar.BarTop);
+            }
 
             // One child per page, so each page keeps its own scroll position.
             using ImRaii.ChildDisposable page = ImRaii.Child($"##atr_page_{_page}", new Vector2(-1f, -1f), false);
@@ -534,7 +349,7 @@ namespace ActionTimelineReborn.Windows
                         break;
 
                     default:
-                        DrawGeneralPage();
+                    DrawGeneralPage();
                         break;
                 }
             }
@@ -550,7 +365,7 @@ namespace ActionTimelineReborn.Windows
                 && index >= 0 && index < Settings.TimelineSettings.Count;
         }
 
-        private (string Title, string Subtitle) TimelineHeading(int index)
+        private static (string Title, string Subtitle) TimelineHeading(int index)
         {
             DrawingSettings setting = Settings.TimelineSettings[index];
             string subtitle = setting.Enable
@@ -566,7 +381,7 @@ namespace ActionTimelineReborn.Windows
         #endregion
 
         #region General
-        private void DrawGeneralPage()
+        private static void DrawGeneralPage()
         {
             using (M3Card.Begin("general_visibility", "Visibility", FontAwesomeIcon.Eye))
             {
@@ -756,72 +571,122 @@ namespace ActionTimelineReborn.Windows
         #region Appearance
         private void DrawAppearancePage()
         {
-            using M3Card.Scope card = M3Card.Begin("appearance_theme", "Theme", FontAwesomeIcon.Palette,
-                subtitle: "Applies to every Action Timeline Reborn window.");
-
-            Vector4 accent = Settings.UiAccentColor;
-            if (M3Widgets.RowColorChoices("Accent color", ref accent, _accentPresets,
-                "The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color."))
+            using (M3Card.Begin("appearance_theme", "Theme", FontAwesomeIcon.Palette,
+                subtitle: "Applies to every Action Timeline Reborn window."))
             {
-                Settings.UiAccentColor = accent with { W = 1f };
+                Vector4 accent = Settings.UiAccentColor;
+                if (M3Widgets.RowColorChoices("Accent color", ref accent, _accentPresets,
+                    "The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color."))
+                {
+                    Settings.UiAccentColor = accent with { W = 1f };
+                }
+
+                float text = Settings.UiTextScale;
+                if (M3Widgets.RowDragFloat("Text size", ref text, 0.75f, 2f, "%.2fx",
+                    "Scales the text, on top of Dalamud's own font size.", step: ScaleStep))
+                {
+                    Settings.UiTextScale = MathF.Round(text, 2);
+                }
+
+                float element = Settings.UiElementScale;
+                if (M3Widgets.RowDragFloat("Control size", ref element, 0.75f, 2f, "%.2fx",
+                    "Scales buttons, switches, fields and the other controls.", step: ScaleStep))
+                {
+                    Settings.UiElementScale = MathF.Round(element, 2);
+                }
+
+                float padding = Settings.UiPaddingScale;
+                if (M3Widgets.RowDragFloat("Spacing", ref padding, 0.5f, 2f, "%.2fx",
+                    "Scales the space around and between things, without resizing them.", step: ScaleStep))
+                {
+                    Settings.UiPaddingScale = MathF.Round(padding, 2);
+                }
+
+                bool dalamudReducedMotion = Svc.PluginInterface.UiBuilder.ShouldUseReducedMotion;
+                float motionPercent = Settings.UiMotionScale * 100f;
+                if (M3Widgets.RowDragFloat("Animation length", ref motionPercent, 0f, 200f, "%.0f%%",
+                    dalamudReducedMotion
+                        ? "Dalamud's Reduced Motion setting is active, so animations are currently off."
+                        : "How long animations take, such as folding a window or opening a card. 0% turns them off.",
+                    step: MotionStepPercent, enabled: !dalamudReducedMotion))
+                {
+                    Settings.UiMotionScale = MathF.Round(motionPercent) / 100f;
+                }
+
+                bool compactLayout = Settings.UiCompactLayout;
+                if (M3Widgets.RowSwitch("Compact layout", ref compactLayout,
+                    "Tighter padding and shorter rows, so more fits on screen."))
+                {
+                    Settings.UiCompactLayout = compactLayout;
+                }
+
+                bool inlineDescriptions = Settings.UiInlineDescriptions;
+                if (M3Widgets.RowSwitch("Inline descriptions", ref inlineDescriptions,
+                    "Show each setting's description under its name. Turn it off to show descriptions on hover instead."))
+                {
+                    Settings.UiInlineDescriptions = inlineDescriptions;
+                }
+
+                bool iconSidebar = Settings.UiIconSidebar;
+                if (M3Widgets.RowSwitch("Icons-only sidebar", ref iconSidebar,
+                    "Turn the sidebar into a narrow strip of icons. Hover an icon to see its name."))
+                {
+                    Settings.UiIconSidebar = iconSidebar;
+                }
+
+                bool isDefault = Settings.UiTextScale == 1f && Settings.UiElementScale == 1f && Settings.UiPaddingScale == 1f && Settings.UiMotionScale == 1f;
+                if (M3Widgets.Button("##appearance_reset_sizes", "Reset sizes", M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: !isDefault))
+                {
+                    Settings.UiTextScale = 1f;
+                    Settings.UiElementScale = 1f;
+                    Settings.UiPaddingScale = 1f;
+                    Settings.UiMotionScale = 1f;
+                }
             }
 
-            float text = Settings.UiTextScale;
-            if (M3Widgets.RowDragFloat("Text size", ref text, 0.75f, 2f, "%.2fx",
-                "Scales the text, on top of Dalamud's own font size.", step: ScaleStep))
+            using (M3Card.Begin("appearance_window", "Window", FontAwesomeIcon.WindowMaximize, M3.Scheme.Secondary,
+                subtitle: "Also available from the window options menu in the top-right bar."))
             {
-                Settings.UiTextScale = MathF.Round(text, 2);
-            }
+                bool pinned = IsPinned;
+                if (AllowPinning && M3Widgets.RowSwitch("Pin window", ref pinned,
+                    "Locks the window in place and keeps Escape from closing it."))
+                {
+                    IsPinned = pinned;
+                }
 
-            float element = Settings.UiElementScale;
-            if (M3Widgets.RowDragFloat("Control size", ref element, 0.75f, 2f, "%.2fx",
-                "Scales buttons, switches, fields and the other controls.", step: ScaleStep))
-            {
-                Settings.UiElementScale = MathF.Round(element, 2);
-            }
+                bool clickthrough = IsClickthrough;
+                if (AllowClickthrough && M3Widgets.RowSwitch("Clickthrough", ref clickthrough,
+                    "Lets clicks pass through the window. Use the top-right toggle to turn it back off."))
+                {
+                    IsClickthrough = clickthrough;
+                }
 
-            float padding = Settings.UiPaddingScale;
-            if (M3Widgets.RowDragFloat("Spacing", ref padding, 0.5f, 2f, "%.2fx",
-                "Scales the space around and between things, without resizing them.", step: ScaleStep))
-            {
-                Settings.UiPaddingScale = MathF.Round(padding, 2);
-            }
+                float opacity = (WindowOpacity ?? 1f) * 100f;
+                if (M3Widgets.RowDragFloat("Window opacity", ref opacity, 10f, 100f, "%.0f%%",
+                    "Adjusts the transparency of the window and its contents.", step: 5f))
+                {
+                    float normalized = MathF.Round(opacity) / 100f;
+                    WindowOpacity = normalized >= 0.995f ? null : normalized;
+                }
 
-            float motionPercent = Settings.UiMotionScale * 100f;
-            if (M3Widgets.RowDragFloat("Animation length", ref motionPercent, 0f, 200f, "%.0f%%",
-                "How long animations take, such as folding a window or opening a card. 0% turns them off.", step: MotionStepPercent))
-            {
-                Settings.UiMotionScale = MathF.Round(motionPercent) / 100f;
-            }
+                float blur = (BackgroundBlur ?? 0f) * 100f;
+                if (AllowBackgroundBlur && M3Widgets.RowDragFloat("Background blur", ref blur, 0f, 100f, "%.0f%%",
+                    "Blurs the game world behind the window.", step: 5f))
+                {
+                    float normalized = MathF.Round(blur) / 100f;
+                    BackgroundBlur = normalized <= 0.005f ? null : normalized;
+                }
 
-            bool compactLayout = Settings.UiCompactLayout;
-            if (M3Widgets.RowSwitch("Compact layout", ref compactLayout,
-                "Tighter padding and shorter rows, so more fits on screen."))
-            {
-                Settings.UiCompactLayout = compactLayout;
-            }
-
-            bool inlineDescriptions = Settings.UiInlineDescriptions;
-            if (M3Widgets.RowSwitch("Inline descriptions", ref inlineDescriptions,
-                "Show each setting's description under its name. Turn it off to show descriptions on hover instead."))
-            {
-                Settings.UiInlineDescriptions = inlineDescriptions;
-            }
-
-            bool iconSidebar = Settings.UiIconSidebar;
-            if (M3Widgets.RowSwitch("Icons-only sidebar", ref iconSidebar,
-                "Turn the sidebar into a narrow strip of icons. Hover an icon to see its name."))
-            {
-                Settings.UiIconSidebar = iconSidebar;
-            }
-
-            bool isDefault = Settings.UiTextScale == 1f && Settings.UiElementScale == 1f && Settings.UiPaddingScale == 1f && Settings.UiMotionScale == 1f;
-            if (M3Widgets.Button("##appearance_reset", "Reset sizes", M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: !isDefault))
-            {
-                Settings.UiTextScale = 1f;
-                Settings.UiElementScale = 1f;
-                Settings.UiPaddingScale = 1f;
-                Settings.UiMotionScale = 1f;
+                bool hasWindowOverrides = IsPinned || IsClickthrough || IsTopMost || BgAlpha.HasValue || WindowOpacity.HasValue || BackgroundBlur.HasValue;
+                if (M3Widgets.Button("##appearance_reset_window", "Reset window", M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: hasWindowOverrides))
+                {
+                    IsPinned = false;
+                    IsClickthrough = false;
+                    IsTopMost = false;
+                    BgAlpha = null;
+                    WindowOpacity = null;
+                    BackgroundBlur = null;
+                }
             }
         }
         #endregion
@@ -852,16 +717,10 @@ namespace ActionTimelineReborn.Windows
                 }
 
                 flow.Next(M3Widgets.ButtonWidth(FontAwesomeIcon.Comments, "Discord"));
-                if (M3Widgets.Button("##help_discord", "Discord", M3ButtonStyle.Outlined, FontAwesomeIcon.Comments))
-                {
-                    Util.OpenLink(DiscordUrl);
-                }
+                _ = M3Support.DiscordButton("##help_discord");
 
-                flow.Next(M3Widgets.ButtonWidth(FontAwesomeIcon.Coffee, "Support on Ko-fi"));
-                if (M3Widgets.Button("##help_kofi", "Support on Ko-fi", M3ButtonStyle.Filled, FontAwesomeIcon.Coffee, accent: _koFiColor))
-                {
-                    Util.OpenLink(KofiUrl);
-                }
+                flow.Next(M3Support.KofiButtonWidth);
+                _ = M3Support.KofiButton("##help_kofi");
             }
         }
         #endregion

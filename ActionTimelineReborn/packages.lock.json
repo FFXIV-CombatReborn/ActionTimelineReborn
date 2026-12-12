@@ -16,15 +16,21 @@
       },
       "ECommons": {
         "type": "Direct",
-        "requested": "[3.2.1.26, )",
-        "resolved": "3.2.1.26",
-        "contentHash": "llUY80afPoU11VXKwAKhiAByFHSiiF5OD2BdIeYsHuCz+FRJoku39zga0br7THGY8PzhfH3hVOx8zdFW8d8iEA=="
+        "requested": "[3.2.1.28, )",
+        "resolved": "3.2.1.28",
+        "contentHash": "BV1+/KxqomEGtqiG7HK8u7S5YTalsYtrGn5eA34tW3Eo8yf7TQUPLqr0tKO9UVracfASDHNT5RU6hEa0QF5v2Q=="
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
       },
       "RebornMaterial": {
         "type": "Direct",
-        "requested": "[7.5.8.4, )",
-        "resolved": "7.5.8.4",
-        "contentHash": "k2phI+rl0WofE3165hEQxLgmwgPYy6ZOVIbt6hFz3F1UnMGlYpdO4cARJnS0IrnZt3cbJts22tfJXgDPBJA54Q=="
+        "requested": "[7.5.8.15, )",
+        "resolved": "7.5.8.15",
+        "contentHash": "kphpbx9nGs9UsZEDe+ax5CPguSyzP462vSNEWVJSzHWxUa7zT3eL53ITFD44aDbvHcdcJTwZnemluXHfB8hCxQ=="
       }
     }
   }
