@@ -324,7 +324,7 @@ internal static class TimelineWindow
         if (pressed == 0)
         {
             setting.Locked = true;
-            Plugin.Settings.Save();
+            Settings.Save();
         }
         else if (pressed == 1)
         {
@@ -334,7 +334,7 @@ internal static class TimelineWindow
         if (closed)
         {
             setting.Enable = false;
-            Plugin.Settings.Save();
+            Settings.Save();
         }
     }
 
@@ -591,7 +591,7 @@ internal static class TimelineWindow
     private static void DrawClipping(ImDrawListPtr drawList, DrawingSettings setting, List<TimelineItem> items, DateTime last, in Axis axis, float top, float bottom, ref Hover hover)
     {
         uint fillColor = M3.U32(setting.GetColor(TimelineColor.Clipping));
-        uint labelColor = M3.U32(setting.GetColor(TimelineColor.ClippingText));
+        uint labelColor = M3.TextU32(setting.GetColor(TimelineColor.ClippingText));
         TimeSpan threshold = TimeSpan.FromSeconds(MathF.Max(setting.GCDClippingThreshold, 0.001f));
         TimeSpan longest = TimeSpan.FromSeconds(setting.GCDClippingMaxTime);
         float laneHeight = bottom - top;
@@ -840,7 +840,7 @@ internal static class TimelineWindow
         }
 
         uint lineColor = M3.U32(setting.GetColor(TimelineColor.AxisLines));
-        uint labelColor = M3.U32(setting.GetColor(TimelineColor.AxisText));
+        uint labelColor = M3.TextU32(setting.GetColor(TimelineColor.AxisText));
         float thickness = 1f * Scale;
 
         using ImRaii.FontDisposable font = ImRaii.PushFont(M3.LabelSmall);
@@ -883,7 +883,7 @@ internal static class TimelineWindow
         const string label = "now";
         float labelWidth = ImGui.CalcTextSize(label).X;
         float labelX = MathF.Min(axis.NowX - (labelWidth * 0.5f), axis.Right - labelWidth);
-        drawList.AddText(new Vector2(labelX, labelTop), M3.U32(setting.GetColor(TimelineColor.NowText)), label);
+        drawList.AddText(new Vector2(labelX, labelTop), M3.TextU32(setting.GetColor(TimelineColor.NowText)), label);
     }
     #endregion
 
@@ -893,7 +893,7 @@ internal static class TimelineWindow
         using ImRaii.TooltipDisposable tooltip = ImRaii.Tooltip();
         ImGui.TextUnformatted(string.IsNullOrEmpty(item.Name) ? "Unknown action" : item.Name);
 
-        using ImRaii.ColorDisposable color = ImRaii.PushColor(ImGuiCol.Text, M3.Scheme.OnSurfaceVariant);
+        using ImRaii.ColorDisposable color = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(M3.Scheme.OnSurfaceVariant));
         ImGui.TextUnformatted(Describe(item));
 
         if (setting.ShowDamageType && item.Damage != DamageType.None)

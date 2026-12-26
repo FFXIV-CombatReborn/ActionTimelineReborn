@@ -1,13 +1,12 @@
 using ActionTimelineReborn.Configurations;
 using ActionTimelineReborn.Timeline;
 using ActionTimelineReborn.Windows;
-using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.Command;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using ECommons;
-using ECommons.Commands;
 using ECommons.DalamudServices;
 using ECommons.GameHelpers;
 using RebornMaterial;
@@ -20,14 +19,14 @@ public class Plugin : IDalamudPlugin
 
     internal static readonly string Version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
 
+    internal const string Command = "/atr";
     private const string LogoResource = "ActionTimelineReborn.Resources.ATR_Icon.png";
 
     public static Settings Settings { get; private set; } = null!;
 
     private static WindowSystem _windowSystem = null!;
     private static SettingsWindow _settingsWindow = null!;
-    private readonly WindowAppearanceStore _windowAppearance = new();
-    private bool _windowAppearancePending;
+    private readonly ConfigHost _configHost;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
@@ -38,18 +37,8 @@ public class Plugin : IDalamudPlugin
 
         TimelineManager.Initialize();
 
-        try
-        {
-            Settings = pluginInterface.GetPluginConfig() as Settings ?? new Settings();
-        }
-        catch
-        {
-            Settings = new Settings();
-        }
-
-        Settings.Migrate();
-        Settings.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Settings.WindowOpacities);
-        Settings.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Settings.WindowBlurs);
+        ConfigStore store = ConfigStore.Load(pluginInterface.ConfigFile.FullName);
+        Settings = store.Config;
 
         M3.ElementBaseline = M3Appearance.StandardElementBaseline;
         M3.Initialize(pluginInterface, Settings);
@@ -61,6 +50,27 @@ public class Plugin : IDalamudPlugin
         M3Brand.SetLogoResource(typeof(Plugin).Assembly, LogoResource);
 
         CreateWindows();
+        _configHost = new ConfigHost(pluginInterface, Svc.Framework, Svc.NotificationManager, store, _windowSystem);
+
+        Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "Opens the settings. Add cfg to list, read and change settings from chat.",
+        });
+    }
+
+    private static void OnCommand(string command, string arguments)
+    {
+        string argument = arguments.Trim();
+        if (!argument.Equals("cfg", StringComparison.OrdinalIgnoreCase) && !argument.StartsWith("cfg ", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenConfigUi();
+            return;
+        }
+
+        foreach (string line in ConfigCommand.Run(ConfigStore.Instance, argument[3..]))
+        {
+            Svc.Chat.Print(line);
+        }
     }
 
     public void Dispose()
@@ -93,17 +103,9 @@ public class Plugin : IDalamudPlugin
         M3.BeginFrame();
         if (_windowSystem != null)
         {
-            if (_windowAppearance.Sync(_windowSystem, Settings.WindowOpacities, Settings.WindowBlurs))
-            {
-                _windowAppearancePending = true;
-            }
-
+            _configHost?.BeforeDraw();
             _windowSystem.Draw();
-            if (_windowAppearancePending && !ImGui.IsAnyItemActive())
-            {
-                _windowAppearancePending = false;
-                Settings.Save();
-            }
+            _configHost?.AfterDraw();
         }
 
         if (!ShowTimeline())
@@ -164,12 +166,8 @@ public class Plugin : IDalamudPlugin
             return;
         }
 
-        if (_windowSystem != null)
-        {
-            _windowAppearance.Sync(_windowSystem, Settings.WindowOpacities, Settings.WindowBlurs);
-        }
-
-        Settings.Save();
+        Svc.Commands.RemoveHandler(Command);
+        _configHost.Dispose();
 
         TimelineManager.Instance?.Dispose();
 

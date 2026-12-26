@@ -35,6 +35,7 @@ public class DrawingSettings
     public float StatusIconScale = 1f;
 
     public bool ShowGCDClippingSetting = true;
+    [JsonIgnore]
     public bool ShowGCDClipping => View == TimelineView.Live && ShowGCDClippingSetting;
     public float GCDClippingThreshold = 0.15f;
     public int GCDClippingMaxTime = 2;
