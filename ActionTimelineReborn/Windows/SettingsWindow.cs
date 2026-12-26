@@ -7,7 +7,6 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Utility;
-using ECommons.Commands;
 using ECommons.DalamudServices;
 using Lumina.Excel.Sheets;
 using RebornMaterial;
@@ -15,7 +14,7 @@ using System.Numerics;
 
 namespace ActionTimelineReborn.Windows
 {
-    public class SettingsWindow : M3FoldWindow
+    public class SettingsWindow : M3ShellWindow
     {
         private static readonly Vector2 DefaultSize = new(720f, 560f);
 
@@ -24,14 +23,6 @@ namespace ActionTimelineReborn.Windows
             MinimumSize = new Vector2(460f, 360f),
             MaximumSize = new Vector2(5000f, 5000f),
         };
-
-        private const float BrandLogoSize = 40f;
-        private const float DrawerLayoutWidth = 600f;
-        private const float DrawerMinWidth = 190f;
-        private const float RailWidth = 84f;
-        private const float ScaleStep = 0.05f;
-        private const float MotionStepPercent = 5f;
-
 
         private static readonly M3WindowAction[] _windowActions =
         [
@@ -43,8 +34,9 @@ namespace ActionTimelineReborn.Windows
         private const string StatusesPage = "statuses";
         private const string AppearancePage = "appearance";
         private const string HelpPage = "help";
-        private const string AddTimelineItem = "add_timeline";
         private const string TimelinePagePrefix = "timeline_";
+        private const string PluginSection = "Plugin";
+        private const string TimelineSection = "Timelines";
 
         private static readonly M3Segment[] _views =
         [
@@ -53,42 +45,48 @@ namespace ActionTimelineReborn.Windows
             new("History", Tooltip: "Shows your last actions side by side, leaving out the time between them."),
         ];
 
-        private static readonly M3ColorChoice[] _accentPresets = M3Appearance.AccentPresets("Purple", Settings.DefaultAccentColor);
+        private static readonly M3SettingsPage _generalPage = BuildGeneralPage();
+        private static readonly M3SettingsPage _appearancePage = AppearanceSettings.CreatePage(AppearancePage, "Purple", Settings.DefaultAccentColor);
+        private static readonly M3SettingsPage[] _settingsPages = [_generalPage, _appearancePage];
 
         private static readonly DrawingSettings _defaults = new();
 
         private static Settings Settings => Plugin.Settings;
 
-        private string _page = GeneralPage;
+        private static bool _edited;
+
+        private readonly List<M3SettingsSearchResult> _searchResults = [];
+        private int _pagesSignature;
+        private string? _pendingPage;
         private int _newStatusId;
         private bool _colorsExpanded;
 
         protected override M3WindowAction[] WindowActions => _windowActions;
 
-        private static float IconStripWidth => MathF.Max(44f * M3.Scale, (UiBuilder.IconFont.FontSize * 1.25f) + (8f * M3.Scale));
+        protected override string BrandPageId => GeneralPage;
 
-        public SettingsWindow() : base("ActionTimelineReborn###atr_settings", "ATR - Settings", DefaultSize, DefaultSizeConstraints)
+        protected override bool SupportsSearch => true;
+
+        protected override string SearchHint => "Search settings";
+
+        public SettingsWindow() : base("ActionTimelineReborn###atr_settings", "atr", "Action Timeline Reborn", "ATR - Settings", DefaultSize, DefaultSizeConstraints)
         {
             RespectCloseHotkey = true;
 
             AllowPinning = true;
             AllowClickthrough = true;
+            RefreshPages();
         }
 
         internal void Open(int? timeline = null)
         {
             if (timeline is int index)
             {
-                _page = TimelinePagePrefix + index;
+                RefreshPages();
+                ShowPage(TimelinePagePrefix + index);
             }
 
             OpenAndRestore();
-        }
-
-        public override void OnClose()
-        {
-            Settings.Save();
-            base.OnClose();
         }
 
         protected override void OnWindowAction(int index)
@@ -106,263 +104,99 @@ namespace ActionTimelineReborn.Windows
             }
         }
 
-        protected override void DrawOpen()
-        {
-            if (Settings.TimelineSettings.Count == 0)
-            {
-                Settings.TimelineSettings.Add(new DrawingSettings());
-            }
-
-            float scale = M3.Scale;
-            Vector2 available = ImGui.GetContentRegionAvail();
-            float leftGap = M3Style.Spacing(8f, 6f);
-            float rightGap = M3Style.Spacing(16f, 12f);
-            float spacing = leftGap + rightGap;
-            List<M3NavItem> items = BuildNavigationItems();
-            bool iconsOnly = Settings.UiIconSidebar;
-            bool expanded = !iconsOnly && available.X >= DrawerLayoutWidth * scale;
-            float navWidth = iconsOnly ? MathF.Min(IconStripWidth, available.X * 0.3f)
-                : expanded ? MathF.Min(DrawerWidth(items), available.X * 0.4f)
-                : MathF.Min(RailWidth * scale, available.X * 0.3f);
-
-            Vector2 origin = ImGui.GetCursorScreenPos();
-            float dividerX = origin.X + navWidth + leftGap;
-            ImGui.GetWindowDrawList().AddLine(
-                new Vector2(dividerX, origin.Y),
-                new Vector2(dividerX, origin.Y + available.Y),
-                M3.U32(M3.Scheme.OutlineVariant, 0.45f), 1f * scale);
-
-            DrawNavigation(items, navWidth, expanded, iconsOnly);
-            ImGui.SameLine(0f, spacing);
-            DrawBody();
-
-            // Last, so it draws on top.
-            DrawSnackbar(new Vector2(origin.X + navWidth + spacing, origin.Y), origin + available);
-        }
-
         #region Navigation
-        private static float DrawerWidth(List<M3NavItem> items)
+        protected override void BeforeDrawShell()
         {
-            float scale = M3.Scale;
-            float label = 0f;
-            foreach (M3NavItem item in items)
+            RefreshPages();
+            if (_pendingPage != null)
             {
-                if (!item.Id.StartsWith(TimelinePagePrefix, StringComparison.Ordinal))
-                {
-                    label = MathF.Max(label, ImGui.CalcTextSize(item.Label).X);
-                }
-            }
-
-            float labelWidth = label + (44f * scale) + M3Style.Spacing(16f, 12f) + M3Style.Spacing(14f, 10f);
-            float brandWidth = MeasureText(M3.TitleMedium, M3Brand.Name).X + (BrandLogoSize * scale) + (2f * M3.Space2) + M3.Space1;
-            return MathF.Max(DrawerMinWidth * scale, MathF.Max(labelWidth, brandWidth));
-        }
-
-        private static Vector2 MeasureText(ImFontPtr font, string text)
-        {
-            using ImRaii.FontDisposable pushed = ImRaii.PushFont(font);
-            return ImGui.CalcTextSize(text);
-        }
-
-        private void DrawNavigation(List<M3NavItem> items, float width, bool expanded, bool iconsOnly)
-        {
-            using ImRaii.ChildDisposable nav = ImRaii.Child("##atr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-            if (!nav)
-            {
-                return;
-            }
-
-            DrawBrand(expanded);
-            ImGui.Dummy(new Vector2(0f, M3.Space1));
-
-            using (ImRaii.ChildDisposable list = ImRaii.Child("##atr_nav_list", new Vector2(-1f, MathF.Max(1f, ImGui.GetContentRegionAvail().Y)), false,
-                iconsOnly ? ImGuiWindowFlags.NoScrollbar : ImGuiWindowFlags.None))
-            {
-                if (list)
-                {
-                    DrawNavigationItems(items, expanded, iconsOnly);
-                }
+                ShowPage(_pendingPage);
+                _pendingPage = null;
             }
         }
 
-        private void DrawBrand(bool expanded)
+        protected override float NavigationFooterHeight(bool expanded)
         {
-            M3Scheme s = M3.Scheme;
-            float scale = M3.Scale;
-            float width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-            float size = MathF.Min(BrandLogoSize * scale, width);
-            float height = size + (2f * M3.Space1);
-            Vector2 origin = ImGui.GetCursorScreenPos();
-            Vector2 max = origin + new Vector2(width, height);
+            return expanded ? M3Widgets.ButtonHeight : M3Widgets.IconButtonSize;
+        }
 
-            bool pressed = ImGui.InvisibleButton("##atr_brand", new Vector2(width, height));
-            bool hovered = ImGui.IsItemHovered();
-            ImDrawListPtr drawList = ImGui.GetWindowDrawList();
-
-            if (hovered)
-            {
-                drawList.AddRectFilled(origin, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
-                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                M3Tooltip.Show("General");
-            }
-
-            M3Draw.FocusRing(origin, max, M3.ShapeMedium);
-
-            Vector2 logoMin = new(expanded ? origin.X + M3.Space2 : origin.X + ((width - size) * 0.5f), origin.Y + M3.Space1);
-            M3Brand.DrawLogo(drawList, logoMin, size);
-
+        protected override void DrawNavigationFooter(float width, bool expanded)
+        {
+            bool add;
             if (expanded)
             {
-                float textX = logoMin.X + size + M3.Space2;
-                float textWidth = MathF.Max(1f, max.X - textX - M3.Space1);
-                float lineGap = 2f * scale;
-                ImFontPtr titleFont = M3.TitleMedium;
-
-                float titleSize;
-                float titleHeight;
-                using (ImRaii.PushFont(titleFont))
-                {
-                    Vector2 measured = ImGui.CalcTextSize(M3Brand.Name);
-                    float fit = measured.X > textWidth ? textWidth / measured.X : 1f;
-                    titleSize = ImGui.GetFontSize() * fit;
-                    titleHeight = measured.Y * fit;
-                }
-
-                string version;
-                float versionHeight;
-                using (ImRaii.PushFont(M3.LabelSmall))
-                {
-                    version = M3Navigation.Truncate($"v{Plugin.Version}", textWidth);
-                    versionHeight = ImGui.CalcTextSize(version).Y;
-                }
-
-                float top = logoMin.Y + ((size - titleHeight - versionHeight - lineGap) * 0.5f);
-                drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.U32(s.OnSurface), M3Brand.Name);
-
-                using (ImRaii.PushFont(M3.LabelSmall))
-                {
-                    drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.U32(s.OnSurfaceVariant, 0.9f), version);
-                }
+                add = M3Widgets.Button("##atr_add_timeline", "Add timeline", M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, tooltip: "Add another timeline window");
             }
-
-            if (pressed)
+            else
             {
-                _page = GeneralPage;
-            }
-        }
-
-        private List<M3NavItem> BuildNavigationItems()
-        {
-            List<M3NavItem> items =
-            [
-                new(GeneralPage, "General", FontAwesomeIcon.Cog, _page == GeneralPage, Section: "Plugin"),
-                new(StatusesPage, "Statuses", FontAwesomeIcon.Tags, _page == StatusesPage, Section: "Plugin"),
-                new(AppearancePage, "Appearance", FontAwesomeIcon.Palette, _page == AppearancePage, Section: "Plugin"),
-            ];
-
-            for (int i = 0; i < Settings.TimelineSettings.Count; i++)
-            {
-                DrawingSettings setting = Settings.TimelineSettings[i];
-                string id = TimelinePagePrefix + i;
-                items.Add(new(id, TimelineName(setting, i), setting.Enable ? FontAwesomeIcon.Stream : FontAwesomeIcon.EyeSlash,
-                    _page == id, setting.Enable ? null : "Turned off", Section: "Timelines"));
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (width - M3Widgets.IconButtonSize) * 0.5f));
+                add = M3Widgets.IconButton("##atr_add_timeline", FontAwesomeIcon.Plus, "Add another timeline window");
             }
 
-            items.Add(new(AddTimelineItem, "Add timeline", FontAwesomeIcon.Plus, false, "Add another timeline window",
-                SeparatorAfter: true, Section: "Timelines"));
-            items.Add(new(HelpPage, "Help", FontAwesomeIcon.QuestionCircle, _page == HelpPage));
-            return items;
-        }
-
-        private void DrawNavigationItems(List<M3NavItem> items, bool expanded, bool iconsOnly)
-        {
-            string? clicked = M3Navigation.Draw("atr_nav", items, expanded, iconsOnly);
-            if (clicked == AddTimelineItem)
+            if (add)
             {
                 Settings.TimelineSettings.Add(new DrawingSettings()
                 {
                     Name = (Settings.TimelineSettings.Count + 1).ToString(),
                 });
-                _page = TimelinePagePrefix + (Settings.TimelineSettings.Count - 1);
-            }
-            else if (clicked != null)
-            {
-                _page = clicked;
+                Settings.Save();
+                _pendingPage = TimelinePagePrefix + (Settings.TimelineSettings.Count - 1);
             }
         }
 
-        #endregion
-
-        #region Pages
-        private void DrawBody()
+        private void RefreshPages()
         {
-            using ImRaii.ChildDisposable body = ImRaii.Child("##atr_body", new Vector2(-1f, -1f), false,
-                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-            if (!body)
+            if (Settings.TimelineSettings.Count == 0)
+            {
+                Settings.TimelineSettings.Add(new DrawingSettings());
+                Settings.Save();
+            }
+
+            HashCode hash = new();
+            foreach (DrawingSettings setting in Settings.TimelineSettings)
+            {
+                hash.Add(setting.Name);
+                hash.Add(setting.Enable);
+            }
+
+            int signature = hash.ToHashCode();
+            if (signature == _pagesSignature)
             {
                 return;
             }
 
-            bool isTimeline = TryGetTimeline(out int index);
-            if (!isTimeline && _page.StartsWith(TimelinePagePrefix, StringComparison.Ordinal))
+            _pagesSignature = signature;
+            List<M3Page> pages =
+            [
+                new(GeneralPage, _generalPage.Label, _generalPage.Icon, PluginSection, _generalPage.Description, _generalPage.Draw),
+                new(StatusesPage, "Statuses", FontAwesomeIcon.Tags, PluginSection, "Choose which statuses show up on the timelines", DrawStatusesPage),
+                new(AppearancePage, _appearancePage.Label, _appearancePage.Icon, PluginSection, _appearancePage.Description, DrawAppearancePage),
+            ];
+
+            for (int i = 0; i < Settings.TimelineSettings.Count; i++)
             {
-                _page = GeneralPage;
+                int index = i;
+                DrawingSettings setting = Settings.TimelineSettings[i];
+                (string title, string subtitle) = TimelineHeading(i);
+                pages.Add(new M3Page(TimelinePagePrefix + i, title, setting.Enable ? FontAwesomeIcon.Stream : FontAwesomeIcon.EyeSlash,
+                    TimelineSection, subtitle, () => DrawTimelinePage(index), separatorAfter: i == Settings.TimelineSettings.Count - 1));
             }
 
-            (string title, string subtitle) = isTimeline ? TimelineHeading(index) : _page switch
-            {
-                StatusesPage => ("Statuses", "Choose which statuses show up on the timelines"),
-                AppearancePage => ("Appearance", "How the plugin's windows look"),
-                HelpPage => ("Help", "Commands, tips and links"),
-                _ => ("General", "Settings shared by every timeline"),
-            };
-            using (M3TopAppBar.Scope bar = M3TopAppBar.Begin(title, subtitle, _windowActions.Length, Brand, gap: M3.Space1))
-            {
-                SetActionBar(bar.ShownActions, bar.BarTop);
-            }
-
-            // One child per page, so each page keeps its own scroll position.
-            using ImRaii.ChildDisposable page = ImRaii.Child($"##atr_page_{_page}", new Vector2(-1f, -1f), false);
-            if (!page)
-            {
-                return;
-            }
-
-            if (isTimeline)
-            {
-                DrawTimelinePage(Settings.TimelineSettings[index], index);
-            }
-            else
-            {
-                switch (_page)
-                {
-                    case StatusesPage:
-                        DrawStatusesPage();
-                        break;
-
-                    case AppearancePage:
-                        DrawAppearancePage();
-                        break;
-
-                    case HelpPage:
-                        DrawHelpPage();
-                        break;
-
-                    default:
-                    DrawGeneralPage();
-                        break;
-                }
-            }
-
-            ImGui.Dummy(new Vector2(0f, M3.Space2));
+            pages.Add(new M3Page(HelpPage, "Help", FontAwesomeIcon.QuestionCircle, string.Empty, "Commands, tips and links", DrawHelpPage));
+            SetPages(pages);
         }
 
-        private bool TryGetTimeline(out int index)
+        protected override void OnSearchChanged(string text)
         {
-            index = -1;
-            return _page.StartsWith(TimelinePagePrefix, StringComparison.Ordinal)
-                && int.TryParse(_page.AsSpan(TimelinePagePrefix.Length), out index)
-                && index >= 0 && index < Settings.TimelineSettings.Count;
+            M3SettingsSearch.Find(_settingsPages, text, _searchResults);
+        }
+
+        protected override void DrawSearchResults(string text)
+        {
+            if (M3SettingsSearch.Draw(_searchResults, text) is { } page)
+            {
+                ShowPage(page.Id);
+            }
         }
 
         private static (string Title, string Subtitle) TimelineHeading(int index)
@@ -381,43 +215,34 @@ namespace ActionTimelineReborn.Windows
         #endregion
 
         #region General
-        private static void DrawGeneralPage()
+        private static M3SettingsPage BuildGeneralPage()
         {
-            using (M3Card.Begin("general_visibility", "Visibility", FontAwesomeIcon.Eye))
+            ConfigSetting<int> shortest = ConfigSchema.Get<int>(nameof(Settings.PrintClippingMin));
+            ConfigSetting<int> longest = ConfigSchema.Get<int>(nameof(Settings.PrintClippingMax));
+            return new M3SettingsPage(GeneralPage, "General", FontAwesomeIcon.Cog, "Settings shared by every timeline",
+                new M3SettingsGroup("visibility", "Visibility", FontAwesomeIcon.Eye, null,
+                    SettingRows.SwitchEntry(nameof(Settings.ShowTimelineOnlyInDuty)),
+                    SettingRows.SwitchEntry(nameof(Settings.ShowTimelineOnlyInCombat)),
+                    SettingRows.SwitchEntry(nameof(Settings.HideTimelineInCutscene)),
+                    SettingRows.SwitchEntry(nameof(Settings.HideTimelineInQuestEvent))),
+                new M3SettingsGroup("recording", "Recording", FontAwesomeIcon.Database, null,
+                    SettingRows.SwitchEntry(nameof(Settings.Record)),
+                    SettingRows.SwitchEntry(nameof(Settings.RecordTargetStatus)),
+                    new M3SettingsEntry("Clear timeline data", DrawClearDataRow)),
+                new M3SettingsGroup("chat", "Chat", FontAwesomeIcon.CommentDots, null,
+                    SettingRows.SwitchEntry(nameof(Settings.PrintClipping)),
+                    SettingRows.Entry(shortest, () => SettingRows.Number(shortest, 1, Math.Max(1, Settings.PrintClippingMax), "ms")),
+                    SettingRows.Entry(longest, () => SettingRows.Number(longest, Math.Min(60000, Settings.PrintClippingMin), 60000, "ms"))));
+        }
+
+        private static void DrawClearDataRow()
+        {
+            if (M3Widgets.RowHoldButton("Clear timeline data###clear_data", "Clear",
+                "Removes everything recorded so far and frees the memory it used.",
+                icon: FontAwesomeIcon.TrashAlt, tooltip: "Hold to clear all timeline data"))
             {
-                M3Widgets.RowSwitch("Only show in duties", ref Settings.ShowTimelineOnlyInDuty);
-                M3Widgets.RowSwitch("Only show in combat", ref Settings.ShowTimelineOnlyInCombat);
-                M3Widgets.RowSwitch("Hide in cutscenes", ref Settings.HideTimelineInCutscene);
-                M3Widgets.RowSwitch("Hide during quest events", ref Settings.HideTimelineInQuestEvent);
-            }
-
-            using (M3Card.Begin("general_recording", "Recording", FontAwesomeIcon.Database))
-            {
-                M3Widgets.RowSwitch("Record actions", ref Settings.Record, "Turn off to stop adding new actions to the timelines.");
-                M3Widgets.RowSwitch("Record target statuses", ref Settings.RecordTargetStatus,
-                    "Also show statuses you put on others, like damage over time, not only the ones on you.");
-
-                if (M3Widgets.RowHoldButton("Clear timeline data###clear_data", "Clear",
-                    "Removes everything recorded so far and frees the memory it used.",
-                    icon: FontAwesomeIcon.TrashAlt, tooltip: "Hold to clear all timeline data"))
-                {
-                    TimelineManager.Instance?.ClearAllData();
-                    M3Snackbar.Show("All timeline data cleared.");
-                }
-            }
-
-            using (M3Card.Begin("general_chat", "Chat", FontAwesomeIcon.CommentDots))
-            {
-                M3Widgets.RowSwitch("Print GCD clipping", ref Settings.PrintClipping,
-                    "Prints the delay before each late GCD to your chat log.");
-
-                using (M3SubGroup.Begin())
-                {
-                    M3Widgets.RowNumber("Shortest delay", ref Settings.PrintClippingMin, step: 10, min: 1, max: Settings.PrintClippingMax,
-                        unit: "ms", supporting: "Shorter delays aren't printed.", enabled: Settings.PrintClipping);
-                    M3Widgets.RowNumber("Longest delay", ref Settings.PrintClippingMax, step: 10, min: Settings.PrintClippingMin, max: 60000,
-                        unit: "ms", supporting: "Longer delays aren't printed.", enabled: Settings.PrintClipping);
-                }
+                TimelineManager.Instance?.ClearAllData();
+                M3Snackbar.Show("All timeline data cleared.");
             }
         }
         #endregion
@@ -512,6 +337,7 @@ namespace ActionTimelineReborn.Windows
             if (M3Widgets.Button("##hide_add", "Hide", M3ButtonStyle.Tonal, FontAwesomeIcon.EyeSlash, enabled: status != null && !alreadyHidden))
             {
                 Settings.HideStatusIds.Add(statusId);
+                Settings.Save();
                 _newStatusId = 0;
             }
 
@@ -521,15 +347,15 @@ namespace ActionTimelineReborn.Windows
         private static void ToggleHidden(ushort statusId)
         {
             string label = StatusLabel(statusId);
-            if (Settings.HideStatusIds.Remove(statusId))
-            {
-                M3Snackbar.Show($"Recording {label} again.", "Undo", () => Settings.HideStatusIds.Add(statusId));
-            }
-            else
-            {
-                Settings.HideStatusIds.Add(statusId);
-                M3Snackbar.Show($"Stopped recording {label}.", "Undo", () => Settings.HideStatusIds.Remove(statusId));
-            }
+            bool hide = !Settings.HideStatusIds.Contains(statusId);
+            SetHidden(statusId, hide);
+            M3Snackbar.Show(hide ? $"Stopped recording {label}." : $"Recording {label} again.", "Undo", () => SetHidden(statusId, !hide));
+        }
+
+        private static void SetHidden(ushort statusId, bool hidden)
+        {
+            _ = hidden ? Settings.HideStatusIds.Add(statusId) : Settings.HideStatusIds.Remove(statusId);
+            Settings.Save();
         }
 
         private static bool StatusIcon(string id, uint iconId, bool dimmed, out bool hovered)
@@ -571,123 +397,8 @@ namespace ActionTimelineReborn.Windows
         #region Appearance
         private void DrawAppearancePage()
         {
-            using (M3Card.Begin("appearance_theme", "Theme", FontAwesomeIcon.Palette,
-                subtitle: "Applies to every Action Timeline Reborn window."))
-            {
-                Vector4 accent = Settings.UiAccentColor;
-                if (M3Widgets.RowColorChoices("Accent color", ref accent, _accentPresets,
-                    "The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color."))
-                {
-                    Settings.UiAccentColor = accent with { W = 1f };
-                }
-
-                float text = Settings.UiTextScale;
-                if (M3Widgets.RowDragFloat("Text size", ref text, 0.75f, 2f, "%.2fx",
-                    "Scales the text, on top of Dalamud's own font size.", step: ScaleStep))
-                {
-                    Settings.UiTextScale = MathF.Round(text, 2);
-                }
-
-                float element = Settings.UiElementScale;
-                if (M3Widgets.RowDragFloat("Control size", ref element, 0.75f, 2f, "%.2fx",
-                    "Scales buttons, switches, fields and the other controls.", step: ScaleStep))
-                {
-                    Settings.UiElementScale = MathF.Round(element, 2);
-                }
-
-                float padding = Settings.UiPaddingScale;
-                if (M3Widgets.RowDragFloat("Spacing", ref padding, 0.5f, 2f, "%.2fx",
-                    "Scales the space around and between things, without resizing them.", step: ScaleStep))
-                {
-                    Settings.UiPaddingScale = MathF.Round(padding, 2);
-                }
-
-                bool dalamudReducedMotion = Svc.PluginInterface.UiBuilder.ShouldUseReducedMotion;
-                float motionPercent = Settings.UiMotionScale * 100f;
-                if (M3Widgets.RowDragFloat("Animation length", ref motionPercent, 0f, 200f, "%.0f%%",
-                    dalamudReducedMotion
-                        ? "Dalamud's Reduced Motion setting is active, so animations are currently off."
-                        : "How long animations take, such as folding a window or opening a card. 0% turns them off.",
-                    step: MotionStepPercent, enabled: !dalamudReducedMotion))
-                {
-                    Settings.UiMotionScale = MathF.Round(motionPercent) / 100f;
-                }
-
-                bool compactLayout = Settings.UiCompactLayout;
-                if (M3Widgets.RowSwitch("Compact layout", ref compactLayout,
-                    "Tighter padding and shorter rows, so more fits on screen."))
-                {
-                    Settings.UiCompactLayout = compactLayout;
-                }
-
-                bool inlineDescriptions = Settings.UiInlineDescriptions;
-                if (M3Widgets.RowSwitch("Inline descriptions", ref inlineDescriptions,
-                    "Show each setting's description under its name. Turn it off to show descriptions on hover instead."))
-                {
-                    Settings.UiInlineDescriptions = inlineDescriptions;
-                }
-
-                bool iconSidebar = Settings.UiIconSidebar;
-                if (M3Widgets.RowSwitch("Icons-only sidebar", ref iconSidebar,
-                    "Turn the sidebar into a narrow strip of icons. Hover an icon to see its name."))
-                {
-                    Settings.UiIconSidebar = iconSidebar;
-                }
-
-                bool isDefault = Settings.UiTextScale == 1f && Settings.UiElementScale == 1f && Settings.UiPaddingScale == 1f && Settings.UiMotionScale == 1f;
-                if (M3Widgets.Button("##appearance_reset_sizes", "Reset sizes", M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: !isDefault))
-                {
-                    Settings.UiTextScale = 1f;
-                    Settings.UiElementScale = 1f;
-                    Settings.UiPaddingScale = 1f;
-                    Settings.UiMotionScale = 1f;
-                }
-            }
-
-            using (M3Card.Begin("appearance_window", "Window", FontAwesomeIcon.WindowMaximize, M3.Scheme.Secondary,
-                subtitle: "Also available from the window options menu in the top-right bar."))
-            {
-                bool pinned = IsPinned;
-                if (AllowPinning && M3Widgets.RowSwitch("Pin window", ref pinned,
-                    "Locks the window in place and keeps Escape from closing it."))
-                {
-                    IsPinned = pinned;
-                }
-
-                bool clickthrough = IsClickthrough;
-                if (AllowClickthrough && M3Widgets.RowSwitch("Clickthrough", ref clickthrough,
-                    "Lets clicks pass through the window. Use the top-right toggle to turn it back off."))
-                {
-                    IsClickthrough = clickthrough;
-                }
-
-                float opacity = (WindowOpacity ?? 1f) * 100f;
-                if (M3Widgets.RowDragFloat("Window opacity", ref opacity, 10f, 100f, "%.0f%%",
-                    "Adjusts the transparency of the window and its contents.", step: 5f))
-                {
-                    float normalized = MathF.Round(opacity) / 100f;
-                    WindowOpacity = normalized >= 0.995f ? null : normalized;
-                }
-
-                float blur = (BackgroundBlur ?? 0f) * 100f;
-                if (AllowBackgroundBlur && M3Widgets.RowDragFloat("Background blur", ref blur, 0f, 100f, "%.0f%%",
-                    "Blurs the game world behind the window.", step: 5f))
-                {
-                    float normalized = MathF.Round(blur) / 100f;
-                    BackgroundBlur = normalized <= 0.005f ? null : normalized;
-                }
-
-                bool hasWindowOverrides = IsPinned || IsClickthrough || IsTopMost || BgAlpha.HasValue || WindowOpacity.HasValue || BackgroundBlur.HasValue;
-                if (M3Widgets.Button("##appearance_reset_window", "Reset window", M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: hasWindowOverrides))
-                {
-                    IsPinned = false;
-                    IsClickthrough = false;
-                    IsTopMost = false;
-                    BgAlpha = null;
-                    WindowOpacity = null;
-                    BackgroundBlur = null;
-                }
-            }
+            _appearancePage.Draw();
+            _ = M3Appearance.WindowCard(this);
         }
         #endregion
 
@@ -696,7 +407,8 @@ namespace ActionTimelineReborn.Windows
         {
             using (M3Card.Begin("help_commands", "Commands", FontAwesomeIcon.Terminal))
             {
-                CmdManager.DrawHelp();
+                M3Widgets.RowCopy(Plugin.Command, Plugin.Command, "Opens the settings.", snackbar: $"Copied {Plugin.Command}");
+                M3Widgets.RowCopy($"{Plugin.Command} cfg", $"{Plugin.Command} cfg", "Lists, reads and changes settings from chat.", snackbar: $"Copied {Plugin.Command} cfg");
             }
 
             using (M3Card.Begin("help_tips", "Tips", FontAwesomeIcon.Lightbulb))
@@ -726,8 +438,14 @@ namespace ActionTimelineReborn.Windows
         #endregion
 
         #region Timeline
-        private void DrawTimelinePage(DrawingSettings settings, int index)
+        private void DrawTimelinePage(int index)
         {
+            if (index >= Settings.TimelineSettings.Count)
+            {
+                return;
+            }
+
+            DrawingSettings settings = Settings.TimelineSettings[index];
             using ImRaii.IdDisposable id = ImRaii.PushId(index);
 
             // Card heights are remembered by ID, so keep each timeline's cards apart.
@@ -735,36 +453,37 @@ namespace ActionTimelineReborn.Windows
 
             using (M3Card.Begin($"{key}_timeline", "Timeline", FontAwesomeIcon.Stream))
             {
-                M3Widgets.RowText("Name", ref settings.Name, "Timeline name", "What this timeline is called in this list.", 32);
-                M3Widgets.RowSwitch("Enabled", ref settings.Enable);
+                _edited |= M3Widgets.RowText("Name", ref settings.Name, "Timeline name", "What this timeline is called in this list.", 32);
+                _edited |= M3Widgets.RowSwitch("Enabled", ref settings.Enable);
 
                 int view = Math.Clamp((int)settings.View, 0, _views.Length - 1);
                 if (M3Widgets.RowSegmented("View", ref view, _views, _views[view].Tooltip))
                 {
                     settings.View = (TimelineView)view;
+                    _edited = true;
                 }
             }
 
             using (M3Card.Begin($"{key}_window", "Window", FontAwesomeIcon.WindowMaximize))
             {
-                M3Widgets.RowSwitch("Locked", ref settings.Locked, "Stops the window from moving or resizing, and lets clicks pass through it.");
-                M3Widgets.RowDragFloat("Scale", ref settings.Scale, 0.5f, 2f, "%.2fx", "Sizes everything on this timeline. Drag its edges to show more or less time.");
+                _edited |= M3Widgets.RowSwitch("Locked", ref settings.Locked, "Stops the window from moving or resizing, and lets clicks pass through it.");
+                _edited |= M3Widgets.RowDragFloat("Scale", ref settings.Scale, 0.5f, 2f, "%.2fx", "Sizes everything on this timeline. Drag its edges to show more or less time.");
             }
 
             bool history = settings.View == TimelineView.History;
             using (M3Card.Begin($"{key}_show", "Show", FontAwesomeIcon.Eye))
             {
-                M3Widgets.RowSwitch("Off-GCD actions", ref settings.ShowOGCD, "Adds a lane for off-GCD actions under the GCDs.");
-                M3Widgets.RowSwitch("Auto attacks", ref settings.ShowAutoAttack,
+                _edited |= M3Widgets.RowSwitch("Off-GCD actions", ref settings.ShowOGCD, "Adds a lane for off-GCD actions under the GCDs.");
+                _edited |= M3Widgets.RowSwitch("Auto attacks", ref settings.ShowAutoAttack,
                     history ? "Not shown in history view." : "Marks each auto attack with a dot under the actions.", enabled: !history);
-                M3Widgets.RowSwitch("Animation lock", ref settings.ShowAnimationLock,
+                _edited |= M3Widgets.RowSwitch("Animation lock", ref settings.ShowAnimationLock,
                     history ? "Not shown in history view." : "Underlines each action for as long as it locks you out of others.", enabled: !history);
-                M3Widgets.RowSwitch("Damage type", ref settings.ShowDamageType, "Rings the icons of direct and critical hits.");
-                M3Widgets.RowSwitch("Status line", ref settings.ShowStatus,
+                _edited |= M3Widgets.RowSwitch("Damage type", ref settings.ShowDamageType, "Rings the icons of direct and critical hits.");
+                _edited |= M3Widgets.RowSwitch("Status line", ref settings.ShowStatus,
                     "Adds a lane under the actions marking each time a status you applied is gained, lost or changes stacks.");
                 using (M3SubGroup.Begin())
                 {
-                    M3Widgets.RowDragFloat("Status icon size", ref settings.StatusIconScale, 0.5f, 1.5f, "%.2fx",
+                    _edited |= M3Widgets.RowDragFloat("Status icon size", ref settings.StatusIconScale, 0.5f, 1.5f, "%.2fx",
                         "Sizes the status icons, on top of the timeline's scale.", enabled: settings.ShowStatus);
                 }
             }
@@ -778,7 +497,7 @@ namespace ActionTimelineReborn.Windows
                     ImGui.Dummy(new Vector2(0f, M3.Space2));
                 }
 
-                M3Widgets.RowSwitch("Show GCD clipping", ref settings.ShowGCDClippingSetting);
+                _edited |= M3Widgets.RowSwitch("Show GCD clipping", ref settings.ShowGCDClippingSetting);
                 using (M3SubGroup.Begin())
                 {
                     bool enabled = settings.ShowGCDClipping;
@@ -788,9 +507,10 @@ namespace ActionTimelineReborn.Windows
                         "Shorter gaps are ignored, to filter out latency. Try a few values to find what suits your connection.", enabled: enabled))
                     {
                         settings.GCDClippingThreshold = threshold / 1000f;
+                        _edited = true;
                     }
 
-                    M3Widgets.RowDragInt("Longest gap (s)", ref settings.GCDClippingMaxTime, 3, 60, "Longer gaps aren't counted as clipping.",
+                    _edited |= M3Widgets.RowDragInt("Longest gap (s)", ref settings.GCDClippingMaxTime, 3, 60, "Longer gaps aren't counted as clipping.",
                         enabled: enabled);
                 }
             }
@@ -815,6 +535,12 @@ namespace ActionTimelineReborn.Windows
                     RemoveTimeline(settings, index);
                 }
             }
+
+            if (_edited)
+            {
+                _edited = false;
+                Settings.Save();
+            }
         }
 
         private static void DrawColors(DrawingSettings settings, int index, int changed)
@@ -826,8 +552,8 @@ namespace ActionTimelineReborn.Windows
             M3Text.Draw("Colors you haven't changed follow the accent color. Reset one to make it follow the accent color again.", M3TextStyle.Muted, wrap: true);
 
             M3Widgets.SectionLabel("Window");
-            M3Widgets.RowColor("Locked background", ref settings.LockedBackgroundColor, _defaults.LockedBackgroundColor);
-            M3Widgets.RowColor("Unlocked background", ref settings.UnlockedBackgroundColor, _defaults.UnlockedBackgroundColor);
+            _edited |= M3Widgets.RowColor("Locked background", ref settings.LockedBackgroundColor, _defaults.LockedBackgroundColor);
+            _edited |= M3Widgets.RowColor("Unlocked background", ref settings.UnlockedBackgroundColor, _defaults.UnlockedBackgroundColor);
             ColorRow(settings, TimelineColor.LaneBackground, "Lanes", "Behind each row of actions and statuses.");
             ColorRow(settings, TimelineColor.UpcomingShade, "Upcoming time", "Shades the lanes past now.", live);
             ColorRow(settings, TimelineColor.Hover, "Hover highlight", "Covers whatever the mouse is over.");
@@ -839,7 +565,7 @@ namespace ActionTimelineReborn.Windows
             ColorRow(settings, TimelineColor.CastProgress, "Cast progress", "Fills the bar for as long as the cast took.", timed);
             ColorRow(settings, TimelineColor.CanceledCast, "Canceled cast",
                 timed ? "Fills and outlines the bar of a canceled cast." : "Outlines the icon of a canceled cast.");
-            ColorRow(settings, TimelineColor.Clipping, "Clipping gap", "Highligts the gap before a late GCD.", settings.ShowGCDClipping);
+            ColorRow(settings, TimelineColor.Clipping, "Clipping gap", "Highlights the gap before a late GCD.", settings.ShowGCDClipping);
 
             M3Widgets.SectionLabel("Actions");
             ColorRow(settings, TimelineColor.IconBorder, "Icon border", "Outlines action icons that don't have a damage type ring.");
@@ -895,6 +621,7 @@ namespace ActionTimelineReborn.Windows
                 return;
             }
 
+            _edited = true;
             if (color == theme)
             {
                 settings.Colors.Remove(part);
@@ -926,8 +653,13 @@ namespace ActionTimelineReborn.Windows
             DrawingSettings before = new();
             before.CopyColorsFrom(settings);
             settings.CopyColorsFrom(_defaults);
+            Settings.Save();
 
-            M3Snackbar.Show($"Reset the colors of {TimelineName(settings, index)}.", "Undo", () => settings.CopyColorsFrom(before));
+            M3Snackbar.Show($"Reset the colors of {TimelineName(settings, index)}.", "Undo", () =>
+            {
+                settings.CopyColorsFrom(before);
+                Settings.Save();
+            });
         }
 
         private static void CopyColors(DrawingSettings source, int index)
@@ -946,25 +678,31 @@ namespace ActionTimelineReborn.Windows
                 copied.Add((target, before));
             }
 
+            Settings.Save();
+
             M3Snackbar.Show($"Copied the colors of {TimelineName(source, index)} to the other timelines.", "Undo", () =>
             {
                 foreach ((DrawingSettings target, DrawingSettings before) in copied)
                 {
                     target.CopyColorsFrom(before);
                 }
+
+                Settings.Save();
             });
         }
 
         private void RemoveTimeline(DrawingSettings settings, int index)
         {
             Settings.TimelineSettings.RemoveAt(index);
-            _page = TimelinePagePrefix + Math.Max(0, index - 1);
+            Settings.Save();
+            _pendingPage = TimelinePagePrefix + Math.Max(0, index - 1);
 
             M3Snackbar.Show($"Removed {TimelineName(settings, index)}.", "Undo", () =>
             {
                 int restored = Math.Min(index, Settings.TimelineSettings.Count);
                 Settings.TimelineSettings.Insert(restored, settings);
-                _page = TimelinePagePrefix + restored;
+                Settings.Save();
+                _pendingPage = TimelinePagePrefix + restored;
             });
         }
         #endregion
