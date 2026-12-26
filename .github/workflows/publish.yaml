@@ -34,13 +34,10 @@ jobs:
         run: dotnet restore ActionTimelineReborn/ActionTimelineReborn.csproj
 
       - name: Build Plugin
-        run: dotnet build --no-restore -c Release ActionTimelineReborn/ActionTimelineReborn.csproj -p:AssemblyVersion=${{ env.tag }} -p:FileVersion=${{ env.tag }} -p:InformationalVersion=${{ env.tag }} --output .\build
-
-      - name: Zip Plugin
-        run: Compress-Archive -Path .\build\* -DestinationPath .\build\ActionTimelineReborn.zip
+        run: dotnet build --no-restore -c Release ActionTimelineReborn/ActionTimelineReborn.csproj -p:AssemblyVersion=${{ env.tag }} -p:FileVersion=${{ env.tag }} -p:InformationalVersion=${{ env.tag }}
 
       - name: Publish Plugin
         uses: softprops/action-gh-release@v3
         with:
-          files: ./build/ActionTimelineReborn.zip
+          files: ./ActionTimelineReborn/bin/Release/ActionTimelineReborn/latest.zip
           token: ${{ secrets.GITHUB_TOKEN }}
